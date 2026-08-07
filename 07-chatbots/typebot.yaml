@@ -1,0 +1,130 @@
+name: typebot
+
+networks:
+  default:
+  proxy:
+    external: true
+
+x-typebot-common: &typebot-common
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@typebot-db:5432/${POSTGRES_DB}
+    - ENCRYPTION_SECRET=${ENCRYPTION_SECRET}
+    - NEXTAUTH_URL=${NEXTAUTH_URL}
+    - NEXT_PUBLIC_VIEWER_URL=${NEXT_PUBLIC_VIEWER_URL}
+    - REDIS_URL=redis://:${REDIS_PASSWORD}@typebot-redis:6379
+    - S3_ACCESS_KEY=${MINIO_ROOT_USER}
+    - S3_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+    - S3_BUCKET=${MINIO_BUCKET}
+    - S3_ENDPOINT=minio
+    - S3_PORT=9000
+    - S3_SSL=false
+    - NODE_OPTIONS=--no-node-snapshot
+  depends_on:
+    typebot-db:
+      condition: service_healthy
+    typebot-redis:
+      condition: service_healthy
+  networks:
+    - default
+    - proxy
+
+services:
+  typebot-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    container_name: typebot-db
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - default
+
+  typebot-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    container_name: typebot-redis
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a '$${REDIS_PASSWORD}' ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - default
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    container_name: typebot-minio
+    command: server /data
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - default
+
+  createbuckets:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc alias set minio http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD};
+      /usr/bin/mc mb --ignore-existing minio/${MINIO_BUCKET};
+      /usr/bin/mc anonymous set public minio/${MINIO_BUCKET}/public;
+      exit 0;
+      "
+    restart: "no"
+    networks:
+      - default
+
+  typebot-builder:
+    <<: *typebot-common
+    image: baptistearno/typebot-builder:latest
+    container_name: typebot-builder
+    ports:
+      - "${BUILDER_PORT:-3001}:3000"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.typebot-builder.rule=Host(`${BUILDER_HOST}`)
+      - traefik.http.routers.typebot-builder.entrypoints=websecure
+      - traefik.http.routers.typebot-builder.tls.certresolver=letsencrypt
+      - traefik.http.services.typebot-builder.loadbalancer.server.port=3000
+
+  typebot-viewer:
+    <<: *typebot-common
+    image: baptistearno/typebot-viewer:latest
+    container_name: typebot-viewer
+    ports:
+      - "${VIEWER_PORT:-3002}:3000"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.typebot-viewer.rule=Host(`${VIEWER_HOST}`)
+      - traefik.http.routers.typebot-viewer.entrypoints=websecure
+      - traefik.http.routers.typebot-viewer.tls.certresolver=letsencrypt
+      - traefik.http.services.typebot-viewer.loadbalancer.server.port=3000
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:

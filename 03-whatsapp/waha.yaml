@@ -1,0 +1,27 @@
+name: whatsapp-waha
+
+networks:
+  default:
+    name: proxy
+    external: true
+
+services:
+  waha:
+    image: devlikeapro/waha:latest
+    restart: unless-stopped
+    container_name: waha
+    ports:
+      - "${HTTP_PORT:-3000}:3000"
+    environment:
+      - API_KEY=${WAHA_API_KEY}
+    volumes:
+      - waha_data:/app/.sessions
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.waha.rule=Host(`${SERVER_HOST}`)
+      - traefik.http.routers.waha.entrypoints=websecure
+      - traefik.http.routers.waha.tls.certresolver=letsencrypt
+      - traefik.http.services.waha.loadbalancer.server.port=3000
+
+volumes:
+  waha_data:

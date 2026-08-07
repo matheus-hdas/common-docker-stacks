@@ -1,0 +1,40 @@
+name: whatsapp-evolution
+
+networks:
+  default:
+    name: proxy
+    external: true
+
+services:
+  evolution-api:
+    image: atendai/evolution-api:latest
+    restart: unless-stopped
+    container_name: evolution-api
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    environment:
+      - SERVER_URL=${SERVER_URL}
+      - AUTHENTICATION_API_KEY=${AUTHENTICATION_API_KEY}
+      - CORS_ORIGIN=*
+      - DATABASE_ENABLED=true
+      - DATABASE_PROVIDER=sqlite
+      - DATABASE_CONNECTION_URI=file:/evolution/database.sqlite
+      - DATABASE_SAVE_DATA_INSTANCE=true
+      - DATABASE_SAVE_DATA_NEW_CONTACT=true
+      - DATABASE_SAVE_DATA_NEW_CHAT=true
+      - DATABASE_SAVE_DATA_NEW_MESSAGE=true
+      - DATABASE_SAVE_MESSAGE_UPDATE=true
+      - DATABASE_SAVE_DATA_CONTACTS=true
+      - DATABASE_SAVE_DATA_CHATS=true
+      - DATABASE_SAVE_DATA_MESSAGES=true
+    volumes:
+      - evolution_data:/evolution
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.evolution.rule=Host(`${SERVER_HOST}`)
+      - traefik.http.routers.evolution.entrypoints=websecure
+      - traefik.http.routers.evolution.tls.certresolver=letsencrypt
+      - traefik.http.services.evolution.loadbalancer.server.port=8080
+
+volumes:
+  evolution_data:

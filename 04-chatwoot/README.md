@@ -17,6 +17,7 @@ Chatwoot (web + Sidekiq) backed by Postgres 16 and Redis 7.
 - **chatwoot-worker**: Sidekiq — email delivery, webhooks, background jobs.
 - **chatwoot-rails-db-migrate**: one-shot migration (`db:chatwoot_prepare`). Web and worker start only after it succeeds, so `up -d` needs no manual step.
 - **postgres / redis**: healthchecked dependencies.
+- **minio**: S3-compatible object storage, default home for uploads/attachments (via ActiveStorage).
 
 Requires the shared external network `proxy` (see `01-proxy/README.md`).
 
@@ -28,7 +29,11 @@ cp chatwoot.env.example .env
 docker compose -f chatwoot.yaml up -d
 ```
 
-First run auto-runs the database migration. Create the super admin / first account at `https://<FRONTEND_URL>/` (the first user created during onboarding becomes super admin).
+First run auto-runs the database migration. Create the upload bucket, then create the super admin / first account at `https://<FRONTEND_URL>/` (the first user created during onboarding becomes super admin):
+
+```sh
+docker compose -f chatwoot.yaml exec minio mc mb local/chatwoot
+```
 
 If onboarding fails, create the super admin from the console:
 
@@ -47,8 +52,13 @@ a = SuperAdmin.find_by(email: 'admin@example.com'); a.confirmed_at = Time.now; a
 | `chatwoot-rails-db-migrate` | none | runs once, exits |
 | `postgres` | internal | healthchecked |
 | `redis` | internal | password auth, healthchecked |
+| `minio` | internal | S3 storage, healthchecked |
 
-Volumes: `chatwoot_storage`, `chatwoot_public` (uploads), `postgres_data`, `redis_data`.
+Volumes: `chatwoot_storage`, `chatwoot_public` (local-storage fallback), `postgres_data`, `redis_data`, `minio_data`.
+
+### MinIO
+
+MinIO console (optional) is not exposed by default. To reach it, temporarily add `- "9001:9001"` to the `minio` ports or `docker compose -f chatwoot.yaml exec minio sh` and use `mc`. Credentials: `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`.
 
 ## Reverse proxy
 
@@ -68,26 +78,24 @@ SMTP_ENABLE_STARTTLS_AUTO=true
 MAILER_SENDER_EMAIL=chatwoot@example.com
 ```
 
-## Object storage (MinIO)
+## Object storage
 
-Uploads live on local disk by default (`chatwoot_storage`). To use an S3-compatible bucket (e.g. `09-storage/minio.yaml`) instead, uncomment in `chatwoot.env.example`:
+Uploads default to the bundled **MinIO** (`ACTIVE_STORAGE_SERVICE=amazon`, bucket `MINIO_BUCKET`, volume `minio_data`). To use a different S3-compatible server or your own `09-storage/minio.yaml`, change `STORAGE_ENDPOINT` and credentials in `chatwoot.env.example`.
+
+To fall back to local disk, set in `.env`:
 
 ```sh
-ACTIVE_STORAGE_SERVICE=amazon
-STORAGE_ENDPOINT=http://minio:9000
-STORAGE_BUCKET_NAME=chatwoot
-STORAGE_ACCESS_KEY_ID=...
-STORAGE_SECRET_ACCESS_KEY=...
+ACTIVE_STORAGE_SERVICE=local
 ```
 
-and run `docker compose -f chatwoot.yaml up -d` to recreate the app container. Existing uploads stay in the local volume until migrated.
+and remove the MinIO service from `chatwoot.yaml` (uploads then land in `chatwoot_storage`). Existing uploads stay in the old location until migrated.
 
 ## Backup
 
 ```sh
 docker compose -f chatwoot.yaml stop
 docker run --rm -v chatwoot_postgres_data:/data -v "$PWD":/backup alpine tar czf /backup/chatwoot-postgres.tgz -C /data .
-docker run --rm -v chatwoot_storage:/data -v "$PWD":/backup alpine tar czf /backup/chatwoot-storage.tgz -C /data .
+docker run --rm -v chatwoot_minio_data:/data -v "$PWD":/backup alpine tar czf /backup/chatwoot-minio.tgz -C /data .
 ```
 
 ## Upgrade
@@ -104,4 +112,4 @@ The migration service re-runs on the next `up` and applies pending migrations be
 - **"network proxy declared as external, but could not be found"** — `docker network create proxy` first.
 - **Login loops / CSRF errors** — `FRONTEND_URL` must exactly match the URL users type, including `https://` and trailing behavior.
 - **Sidekiq stuck jobs** — `REDIS_PASSWORD` must be alphanumeric (it's embedded in `REDIS_URL`); confirm it matches the `redis` service command.
-- **Uploads missing after upgrade** — they live in `chatwoot_storage` / `chatwoot_public`; don't delete those volumes.
+- **Uploads missing after upgrade** — they live in MinIO (`chatwoot_minio_data`); don't delete that volume. If uploads fail, confirm the bucket exists (`docker compose -f chatwoot.yaml exec minio mc mb local/chatwoot`) and `MINIO_*` env match.

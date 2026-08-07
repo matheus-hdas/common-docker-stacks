@@ -68,6 +68,20 @@ SMTP_ENABLE_STARTTLS_AUTO=true
 MAILER_SENDER_EMAIL=chatwoot@example.com
 ```
 
+## Object storage (MinIO)
+
+Uploads live on local disk by default (`chatwoot_storage`). To use an S3-compatible bucket (e.g. `09-storage/minio.yaml`) instead, uncomment in `chatwoot.env.example`:
+
+```sh
+ACTIVE_STORAGE_SERVICE=amazon
+STORAGE_ENDPOINT=http://minio:9000
+STORAGE_BUCKET_NAME=chatwoot
+STORAGE_ACCESS_KEY_ID=...
+STORAGE_SECRET_ACCESS_KEY=...
+```
+
+and run `docker compose -f chatwoot.yaml up -d` to recreate the app container. Existing uploads stay in the local volume until migrated.
+
 ## Backup
 
 ```sh

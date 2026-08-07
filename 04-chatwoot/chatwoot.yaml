@@ -21,6 +21,11 @@ x-chatwoot-env: &chatwoot-env
     - POSTGRES_USERNAME=${POSTGRES_USER}
     - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
     - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
+    - ACTIVE_STORAGE_SERVICE=amazon
+    - STORAGE_ENDPOINT=http://minio:9000
+    - STORAGE_BUCKET_NAME=${MINIO_BUCKET}
+    - STORAGE_ACCESS_KEY_ID=${MINIO_ROOT_USER}
+    - STORAGE_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD}
 
 x-chatwoot-app: &chatwoot-app
   <<: *chatwoot-env
@@ -30,6 +35,8 @@ x-chatwoot-app: &chatwoot-app
     postgres:
       condition: service_healthy
     redis:
+      condition: service_healthy
+    minio:
       condition: service_healthy
     chatwoot-rails-db-migrate:
       condition: service_completed_successfully
@@ -87,6 +94,24 @@ services:
     networks:
       - default
 
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    container_name: chatwoot-minio
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - default
+
   chatwoot:
     <<: *chatwoot-app
     container_name: chatwoot
@@ -110,3 +135,4 @@ volumes:
   chatwoot_public:
   postgres_data:
   redis_data:
+  minio_data:

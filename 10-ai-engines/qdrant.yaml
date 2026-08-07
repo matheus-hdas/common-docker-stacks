@@ -1,0 +1,41 @@
+name: ai-qdrant
+
+networks:
+  default:
+    name: proxy
+    external: true
+
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    container_name: qdrant
+    ports:
+      - "${HTTP_PORT:-6333}:6333"
+      - "${GRPC_PORT:-6334}:6334"
+    environment:
+      - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY}
+    volumes:
+      - qdrant_data:/qdrant/storage
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.qdrant.rule=Host(`${SERVER_HOST}`)
+      - traefik.http.routers.qdrant.entrypoints=websecure
+      - traefik.http.routers.qdrant.tls.certresolver=letsencrypt
+      - traefik.http.services.qdrant.loadbalancer.server.port=6333
+
+  dashboard:
+    image: qdrant/qdrant-dashboard:latest
+    restart: unless-stopped
+    container_name: qdrant-dashboard
+    ports:
+      - "${DASHBOARD_PORT:-3000}:3000"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.qdrant-dashboard.rule=Host(`dashboard.${SERVER_HOST}`)
+      - traefik.http.routers.qdrant-dashboard.entrypoints=websecure
+      - traefik.http.routers.qdrant-dashboard.tls.certresolver=letsencrypt
+      - traefik.http.services.qdrant-dashboard.loadbalancer.server.port=3000
+
+volumes:
+  qdrant_data:

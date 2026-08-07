@@ -1,0 +1,25 @@
+name: monitoring-uptime-kuma
+
+networks:
+  default:
+    name: proxy
+    external: true
+
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:latest
+    restart: unless-stopped
+    container_name: uptime-kuma
+    ports:
+      - "${HTTP_PORT:-3001}:3001"
+    volumes:
+      - uptime_kuma_data:/app/data
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.uptime-kuma.rule=Host(`${SERVER_HOST}`)
+      - traefik.http.routers.uptime-kuma.entrypoints=websecure
+      - traefik.http.routers.uptime-kuma.tls.certresolver=letsencrypt
+      - traefik.http.services.uptime-kuma.loadbalancer.server.port=3001
+
+volumes:
+  uptime_kuma_data:

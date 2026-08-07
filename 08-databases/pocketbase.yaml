@@ -1,0 +1,29 @@
+name: databases-pocketbase
+
+networks:
+  default:
+    name: proxy
+    external: true
+
+services:
+  pocketbase:
+    image: ghcr.io/muchobien/pocketbase:latest
+    restart: unless-stopped
+    container_name: pocketbase
+    ports:
+      - "${HTTP_PORT:-8090}:8090"
+    volumes:
+      - pb_data:/pb/pb_data
+      - pb_migrations:/pb/pb_migrations
+      - pb_hooks:/pb/pb_hooks
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.pocketbase.rule=Host(`${SERVER_HOST}`)
+      - traefik.http.routers.pocketbase.entrypoints=websecure
+      - traefik.http.routers.pocketbase.tls.certresolver=letsencrypt
+      - traefik.http.services.pocketbase.loadbalancer.server.port=8090
+
+volumes:
+  pb_data:
+  pb_migrations:
+  pb_hooks:
